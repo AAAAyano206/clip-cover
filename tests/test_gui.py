@@ -12,9 +12,13 @@ def test_app_builds():
         pytest.skip("当前环境没有图形显示")
     try:
         app.withdraw()
-        assert "首帧封面" in app.title()
+        assert "选帧封面" in app.title()
         assert str(app.generate_btn["state"]) == "disabled"
+        assert str(app.play_btn["state"]) == "disabled"
+        assert str(app.cover_btn["state"]) == "disabled"
+        assert app.time_var.get() == "00:00.0 / 00:00.0"
+        assert app.timeline.winfo_exists()
         assert app.info_var.get()
-        assert app.log.get("1.0", "end").strip()
+        assert app.log_text.get("1.0", "end").strip()
     finally:
         app.destroy()

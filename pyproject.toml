@@ -4,17 +4,17 @@ build-backend = "hatchling.build"
 
 [project]
 name = "clip-cover"
-version = "0.1.0"
-description = "从 MP4 截取首帧封面与指定片段 GIF 的可视化小工具"
+version = "0.2.0"
+description = "从 MP4 选帧做封面、截片段转 GIF 的可视化小工具"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "ayano" }]
 keywords = ["mp4", "gif", "cover", "thumbnail", "tkinter", "ffmpeg"]
-dependencies = ["imageio-ffmpeg>=0.5.1"]
+dependencies = ["imageio-ffmpeg>=0.5.1", "pillow>=10"]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "pyinstaller>=6.10", "pillow>=10"]
+dev = ["pytest>=7", "pyinstaller>=6.10"]
 
 [project.scripts]
 clip-cover = "clip_cover.cli:main"

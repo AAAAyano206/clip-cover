@@ -7,15 +7,17 @@
   <a href="https://www.python.org/"><img alt="python" src="https://img.shields.io/badge/python-3.9%2B-7c6cf0"></a>
 </p>
 
-**拖入一个 MP4，自动拿第一帧做封面，再把任意 5 秒截成 GIF。** 自带图形界面，Windows 直接下载 exe 双击就能用。
+**拖入一个 MP4，在实时预览里挑一帧当封面，再拖一段区间转成 GIF。** 自带图形界面，Windows 直接下载 exe 双击就能用。
 
 ![界面截图](docs/screenshot.png)
 
 ## 功能
 
-- **首帧封面**：抽第一帧存成 PNG
-- **片段 GIF**：默认截取 5 秒（可调起点/时长/帧率/宽度），调色板量化，循环播放
-- **可视化界面**：封面与 GIF 首帧实时预览，参数、日志、进度一目了然
+- **封面帧任选**：拖动播放头到想用的那一帧，点「用当前帧作封面」
+- **实时视频预览**：10fps 抽帧播放，播放头随手拖，画面跟着变
+- **选区拖拽**：时间轴上紫色选区两端可拖，起始时间与截取时长自动同步
+- **片段 GIF**：默认 5 秒（可调起点/时长/帧率/宽度），调色板量化，循环播放
+- **可视化界面**：画面、选区、封面帧与 GIF 首帧缩略图、日志、进度都在一起
 - **命令行**：同样的能力，支持 `--json`，方便脚本批处理
 - **自带 ffmpeg**：打包进 exe，不用额外安装
 - **Windows exe**：GitHub Actions 自动构建单文件 `ClipCover.exe`
@@ -46,13 +48,14 @@ uv venv .venv && uv pip install -e ".[dev]"
 
 ```bash
 clip-cover                          # 打开图形界面
-clip-cover input.mp4                # 提取首帧封面 + 5 秒 GIF
+clip-cover input.mp4                # 第一帧封面 + 5 秒 GIF
+clip-cover input.mp4 --cover-at 3.5 # 第 3.5 秒那一帧做封面
 clip-cover input.mp4 --start 12 --duration 5
 ```
 
 默认输出到视频同目录：
 
-- `input-cover.png`：第一帧封面
+- `input-cover.png`：封面帧（默认第一帧，可用 `--cover-at` 指定）
 - `input-clip.gif`：截取片段
 
 界面里也可以直接「选择视频…」，参数随意调，点「开始生成」。
@@ -63,17 +66,19 @@ clip-cover input.mp4 --start 12 --duration 5
 
 ### 图形界面
 
-1. 点「选择视频…」选一个 MP4，界面自动读取时长/分辨率/帧率并预览首帧
-2. 拖动「起始时间」，设定截取时长（默认 5 秒）、GIF 帧率与宽度
-3. 点「开始生成」，完成后预览 GIF 首帧，日志里有文件名和大小
-4. 「打开输出目录」直接看结果
+1. 点「选择视频…」选一个 MP4，界面自动读取时长/分辨率/帧率
+2. 在「实时预览」里拖动白色播放头到想当封面的位置，点「用当前帧作封面」
+3. 在时间轴上拖动紫色选区两端，圈出要转 GIF 的区间（或直接改起始时间/截取时长）
+4. 点 ▶ 可以实时播放看效果；设定 GIF 帧率与宽度
+5. 点「开始生成」，完成后看封面帧与 GIF 首帧缩略图，日志里有文件名和大小
+6. 「打开输出目录」直接看结果
 
 ### 命令行
 
 ```text
 clip-cover [input] [-o 输出目录] [--start 秒] [--duration 秒]
-                [--fps 帧率] [--width 宽度] [--no-loop]
-                [--cover-only] [--gif-only] [--json] [--check]
+                [--cover-at 秒] [--fps 帧率] [--width 宽度]
+                [--no-loop] [--cover-only] [--gif-only] [--json] [--check]
 ```
 
 | 参数 | 说明 |
@@ -82,6 +87,7 @@ clip-cover [input] [-o 输出目录] [--start 秒] [--duration 秒]
 | `-o, --outdir` | 输出目录，默认视频所在目录 |
 | `--start` | 起始时间（秒），默认 0 |
 | `--duration` | 截取时长（秒），默认 5 |
+| `--cover-at` | 封面帧时间（秒），默认 0 即第一帧 |
 | `--fps` | GIF 帧率，默认 15 |
 | `--width` | GIF 宽度（像素），默认 480，高度按比例 |
 | `--no-loop` | 只播放一次 |
@@ -93,8 +99,8 @@ clip-cover [input] [-o 输出目录] [--start 秒] [--duration 秒]
 示例：
 
 ```bash
-# 只出封面
-clip-cover demo.mp4 --cover-only
+# 只出封面（第 2.5 秒那一帧）
+clip-cover demo.mp4 --cover-only --cover-at 2.5
 
 # 截 00:01:20 起的 5 秒，GIF 宽 600
 clip-cover demo.mp4 --start 80 --duration 5 --width 600
@@ -122,8 +128,10 @@ pyinstaller packaging/clip-cover.spec --noconfirm
 封面：
 
 ```bash
-ffmpeg -i input.mp4 -map 0:v:0 -frames:v 1 input-cover.png
+ffmpeg -i input.mp4 -ss 3.5 -map 0:v:0 -frames:v 1 input-cover.png
 ```
+
+`-ss` 在 `-i` 之后，保证精确定位到指定帧。
 
 GIF：
 
@@ -146,7 +154,7 @@ uv venv .venv && uv pip install -e ".[dev]"
 clip_cover/
   core.py   # ffmpeg 调用、探测、封面与 GIF 生成
   cli.py    # 命令行
-  gui.py    # tkinter 界面
+  gui.py    # tkinter 界面（实时预览、时间轴选区、缩略图）
 packaging/  # PyInstaller 配置与入口
 scripts/    # demo 素材与图标生成脚本
 tests/      # pytest

@@ -1,4 +1,4 @@
-"""核心逻辑：定位 ffmpeg、读取视频信息、提取首帧、截取 GIF。
+"""核心逻辑：定位 ffmpeg、读取视频信息、提取封面帧、截取 GIF。
 
 只依赖标准库和 imageio-ffmpeg 自带的 ffmpeg 二进制，不要求用户
 单独安装 ffmpeg。
@@ -258,22 +258,36 @@ def _validate(start: float, duration: float, fps: int, width: int) -> None:
 def extract_cover(
     source: os.PathLike | str,
     destination: os.PathLike | str,
+    at: float = 0.0,
     on_progress: Optional[ProgressCallback] = None,
 ) -> CoverResult:
-    """把视频第一帧保存成 PNG 封面。"""
+    """把视频指定时间点的画面保存成 PNG 封面（默认第一帧）。"""
     source = Path(source)
     target = Path(destination)
     if not source.is_file():
         raise ClipCoverError("文件不存在：%s" % source)
+    at = max(0.0, float(at))
     target.parent.mkdir(parents=True, exist_ok=True)
     if on_progress:
-        on_progress("正在提取首帧…")
+        on_progress("正在提取封面帧（%s）…" % format_time(at))
 
     _run_ffmpeg(
-        ["-i", str(source), "-map", "0:v:0", "-frames:v", "1", "-f", "image2", str(target)]
+        [
+            "-i",
+            str(source),
+            "-ss",
+            "%.3f" % at,
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-f",
+            "image2",
+            str(target),
+        ]
     )
     if not target.is_file() or target.stat().st_size == 0:
-        raise ClipCoverError("首帧提取失败，没有生成封面文件。")
+        raise ClipCoverError("封面帧提取失败，没有生成封面文件。")
 
     info = probe(source)
     return CoverResult(path=target, width=info.width, height=info.height)
@@ -368,6 +382,7 @@ def generate(
     loop: bool = True,
     with_cover: bool = True,
     with_gif: bool = True,
+    cover_at: float = 0.0,
     on_progress: Optional[ProgressCallback] = None,
 ) -> GenerateResult:
     """一次完成封面 + GIF，返回所有产物路径。"""
@@ -385,8 +400,10 @@ def generate(
 
     result = GenerateResult(input=source)
     if with_cover:
-        result.messages.append("提取首帧封面")
-        result.cover = extract_cover(source, cover_path, on_progress=on_progress)
+        result.messages.append("提取封面帧（%s）" % format_time(cover_at))
+        result.cover = extract_cover(
+            source, cover_path, at=cover_at, on_progress=on_progress
+        )
         result.messages.append("封面：%s" % result.cover.path.name)
 
     if with_gif:

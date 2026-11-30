@@ -73,6 +73,22 @@ def test_cover_only(sample_video, tmp_path):
     assert not (tmp_path / "sample-clip.gif").exists()
 
 
+def test_cover_at(sample_video, tmp_path, capsys):
+    code = main(
+        [
+            str(sample_video),
+            "-o",
+            str(tmp_path),
+            "--cover-only",
+            "--cover-at",
+            "1.5",
+        ]
+    )
+    assert code == 0
+    assert (tmp_path / "sample-cover.png").is_file()
+    assert "封面" in capsys.readouterr().out
+
+
 def test_gif_only(sample_video, tmp_path):
     code = main(
         [

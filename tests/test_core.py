@@ -62,6 +62,13 @@ def test_extract_cover(sample_video, tmp_path):
     assert (result.width, result.height) == (320, 240)
 
 
+def test_extract_cover_at(sample_video, tmp_path):
+    first = extract_cover(sample_video, tmp_path / "first.png")
+    later = extract_cover(sample_video, tmp_path / "later.png", at=1.5)
+    assert first.path.is_file() and later.path.is_file()
+    assert first.path.read_bytes() != later.path.read_bytes()
+
+
 def test_make_gif(sample_video, tmp_path):
     target = tmp_path / "clip.gif"
     result = make_gif(sample_video, target, start=0.5, duration=1.5, fps=12, width=200)
@@ -111,6 +118,14 @@ def test_generate(sample_video, tmp_path):
     assert result.gif.path.name == "sample-clip.gif"
     assert result.gif.fps == 10
     assert (result.gif.width, result.gif.height) == (160, 120)
+
+
+def test_generate_cover_at(sample_video, tmp_path):
+    result = generate(
+        sample_video, outdir=tmp_path, duration=1, width=160, cover_at=1.0
+    )
+    assert result.cover is not None and result.cover.path.is_file()
+    assert any("提取封面帧（00:01.0）" in m for m in result.messages)
 
 
 def test_generate_requires_output(sample_video):

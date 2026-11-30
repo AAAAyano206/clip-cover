@@ -44,6 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--width", type=int, default=DEFAULT_WIDTH, help="GIF 宽度像素（默认 480）"
     )
     parser.add_argument("--no-loop", action="store_true", help="GIF 只播放一次")
+    parser.add_argument(
+        "--cover-at",
+        type=float,
+        default=0.0,
+        help="封面帧时间秒数（默认 0，即第一帧）",
+    )
     parser.add_argument("--cover-only", action="store_true", help="只生成封面")
     parser.add_argument("--gif-only", action="store_true", help="只生成 GIF")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
@@ -74,6 +80,7 @@ def run(args: argparse.Namespace) -> int:
             loop=not args.no_loop,
             with_cover=not args.gif_only,
             with_gif=not args.cover_only,
+            cover_at=args.cover_at,
             on_progress=lambda message: print("· " + message, file=sys.stderr),
         )
     except ClipCoverError as exc:

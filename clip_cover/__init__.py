@@ -1,3 +1,3 @@
-"""clip-cover：从 MP4 截取首帧封面与指定片段 GIF 的小工具。"""
+"""clip-cover：从 MP4 选帧做封面、截片段转 GIF 的小工具。"""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
