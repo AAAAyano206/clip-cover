@@ -26,7 +26,7 @@ from .core import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="clip-cover",
-        description="从 MP4 截取首帧封面与指定片段 GIF。",
+        description="从 MP4 选帧做封面、截片段转 GIF。",
     )
     parser.add_argument("input", nargs="?", help="输入视频文件（不填则打开图形界面）")
     parser.add_argument(
