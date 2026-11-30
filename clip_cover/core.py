@@ -266,7 +266,15 @@ def extract_cover(
     target = Path(destination)
     if not source.is_file():
         raise ClipCoverError("文件不存在：%s" % source)
+    info = probe(source)
     at = max(0.0, float(at))
+    if info.duration > 0:
+        if at > info.duration:
+            raise ClipCoverError(
+                "封面帧时间 %s 超出视频时长 %s，请重新指定。"
+                % (format_time(at), format_time(info.duration))
+            )
+        at = min(at, max(0.0, info.duration - 0.05))
     target.parent.mkdir(parents=True, exist_ok=True)
     if on_progress:
         on_progress("正在提取封面帧（%s）…" % format_time(at))
@@ -289,7 +297,6 @@ def extract_cover(
     if not target.is_file() or target.stat().st_size == 0:
         raise ClipCoverError("封面帧提取失败，没有生成封面文件。")
 
-    info = probe(source)
     return CoverResult(path=target, width=info.width, height=info.height)
 
 

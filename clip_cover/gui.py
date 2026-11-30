@@ -489,6 +489,9 @@ class ClipCoverApp(tk.Tk):
 
     def _grab_frame(self, at: float, width: int) -> Image.Image:
         assert self._video is not None
+        if self._info and self._info.duration > 0:
+            at = min(at, self._info.duration - 0.05)
+        at = max(0.0, at)
         ffmpeg = find_ffmpeg()
         cmd = [
             ffmpeg,
@@ -564,7 +567,7 @@ class ClipCoverApp(tk.Tk):
         self._playing = True
         self._play_token += 1
         token = self._play_token
-        self.play_btn.configure(text="❚❚ 暂停")
+        self.play_btn.configure(text="暂停")
         self.preview_hint.configure(text="正在播放")
         self._play_thread = threading.Thread(
             target=self._play_loop, args=(start, token, self.loop_var.get()), daemon=True

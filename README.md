@@ -26,7 +26,7 @@
 
 ### Windows（推荐）
 
-到 [Releases](https://github.com/AAAAyano206/clip-cover/releases) 下载最新的 `ClipCover.exe`，双击运行。exe 内置 ffmpeg 和图形界面，约 60MB。
+到 [Releases](https://github.com/AAAAyano206/clip-cover/releases) 下载最新的 `ClipCover.exe`，双击运行。exe 内置 ffmpeg 和图形界面，约 60MB。单文件 exe 可能被 Windows Defender 提示「未知发布者」，点「更多信息 → 仍要运行」即可。
 
 ### 从源码安装
 
