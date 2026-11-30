@@ -1,27 +1,154 @@
 """命令行入口。
 
-骨架只做三件事：解析参数、给 --version、跑 run()。把 run() 换成真正要做的事。
+不带参数运行相当于打开图形界面：``clip-cover`` 或 ``clip-cover gui``。
+带输入文件则走 CLI 批量生成。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import sys
+from pathlib import Path
+from typing import List, Optional
 
 from . import __version__
-
-
-def run(args: argparse.Namespace) -> int:
-    print("clip-cover %s 就绪" % __version__)
-    return 0
+from .core import (
+    DEFAULT_DURATION,
+    DEFAULT_FPS,
+    DEFAULT_WIDTH,
+    ClipCoverError,
+    find_ffmpeg,
+    generate,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="clip-cover", description="从 MP4 截取首帧封面与指定片段 GIF 的可视化小工具")
+    parser = argparse.ArgumentParser(
+        prog="clip-cover",
+        description="从 MP4 截取首帧封面与指定片段 GIF。",
+    )
+    parser.add_argument("input", nargs="?", help="输入视频文件（不填则打开图形界面）")
+    parser.add_argument(
+        "-o", "--outdir", help="输出目录（默认与输入视频相同）"
+    )
+    parser.add_argument("--start", type=float, default=0.0, help="GIF 起始秒数（默认 0）")
+    parser.add_argument(
+        "--duration",
+        type=float,
+        default=DEFAULT_DURATION,
+        help="GIF 截取时长秒数（默认 5）",
+    )
+    parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="GIF 帧率（默认 15）")
+    parser.add_argument(
+        "--width", type=int, default=DEFAULT_WIDTH, help="GIF 宽度像素（默认 480）"
+    )
+    parser.add_argument("--no-loop", action="store_true", help="GIF 只播放一次")
+    parser.add_argument("--cover-only", action="store_true", help="只生成封面")
+    parser.add_argument("--gif-only", action="store_true", help="只生成 GIF")
+    parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    parser.add_argument(
+        "--check", action="store_true", help="检查 ffmpeg 环境后退出"
+    )
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     return parser
 
 
-def main(argv=None) -> int:
+def run(args: argparse.Namespace) -> int:
+    if args.cover_only and args.gif_only:
+        print("错误：--cover-only 和 --gif-only 不能同时使用。", file=sys.stderr)
+        return 2
+    if args.check:
+        path = find_ffmpeg()
+        print("ffmpeg: %s" % path)
+        return 0
+
+    try:
+        result = generate(
+            args.input,
+            outdir=args.outdir,
+            start=args.start,
+            duration=args.duration,
+            fps=args.fps,
+            width=args.width,
+            loop=not args.no_loop,
+            with_cover=not args.gif_only,
+            with_gif=not args.cover_only,
+            on_progress=lambda message: print("· " + message, file=sys.stderr),
+        )
+    except ClipCoverError as exc:
+        print("错误：%s" % exc, file=sys.stderr)
+        return 1
+
+    if args.json:
+        payload = {
+            "input": str(result.input),
+            "cover": None,
+            "gif": None,
+        }
+        if result.cover:
+            payload["cover"] = {
+                "path": str(result.cover.path),
+                "width": result.cover.width,
+                "height": result.cover.height,
+            }
+        if result.gif:
+            payload["gif"] = {
+                "path": str(result.gif.path),
+                "width": result.gif.width,
+                "height": result.gif.height,
+                "duration": round(result.gif.duration, 2),
+                "fps": result.gif.fps,
+                "frames": result.gif.frames,
+                "bytes": result.gif.size_bytes,
+            }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if result.cover:
+        print(
+            "封面  %s  (%d×%d)"
+            % (result.cover.path, result.cover.width, result.cover.height)
+        )
+    if result.gif:
+        print(
+            "GIF   %s  (%.1fs · %d×%d · %d 帧 · %s)"
+            % (
+                result.gif.path,
+                result.gif.duration,
+                result.gif.width,
+                result.gif.height,
+                result.gif.frames,
+                _human_size(result.gif.size_bytes),
+            )
+        )
+    return 0
+
+
+def _human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return ("%.0f %s" if unit == "B" else "%.1f %s") % (value, unit)
+        value /= 1024
+    return "%.1f GB" % value
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] == "gui":
+        from .gui import main as gui_main
+
+        return gui_main(argv[1:] if argv else [])
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.check:
+        return run(args)
+    if not args.input:
+        parser.print_help()
+        return 2
     return run(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
