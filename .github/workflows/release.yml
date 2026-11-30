@@ -62,13 +62,44 @@ jobs:
       - run: python -m pytest -q
       - name: Build ClipCover.exe
         run: pyinstaller packaging/clip-cover.spec --noconfirm
+      - name: Smoke test exe
+        shell: pwsh
+        run: |
+          .\dist\ClipCover.exe --check
+          $p = Start-Process -FilePath ".\dist\ClipCover.exe" -PassThru
+          Start-Sleep -Seconds 6
+          if ($p.HasExited) { throw "ClipCover.exe 启动后立即退出（exit $($p.ExitCode)）" }
+          Stop-Process -Id $p.Id -Force
+          "GUI 启动冒烟通过"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-exe
           path: dist/ClipCover.exe
 
+  mac:
+    runs-on: macos-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest -q
+      - name: Build ClipCover.app
+        run: pyinstaller packaging/clip-cover.spec --noconfirm
+      - name: Zip app
+        run: ditto -c -k --keepParent dist/ClipCover.app dist/ClipCover-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-app
+          path: dist/ClipCover-macos.zip
+
   release:
-    needs: [wheel, exe]
+    needs: [wheel, exe, mac]
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -84,6 +115,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows-exe
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-app
           path: dist
       - name: Notes from CHANGELOG
         run: |

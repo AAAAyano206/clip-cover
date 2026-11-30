@@ -7,7 +7,7 @@
   <a href="https://www.python.org/"><img alt="python" src="https://img.shields.io/badge/python-3.9%2B-7c6cf0"></a>
 </p>
 
-**拖入一个 MP4，在实时预览里挑一帧当封面，再拖一段区间转成 GIF。** 自带图形界面，Windows 直接下载 exe 双击就能用。
+**拖入一个 MP4，在实时预览里挑一帧当封面，再拖一段区间转成 GIF。** 自带图形界面，Windows 下载 exe、macOS 下载 .app，双击就能用。
 
 ![界面截图](docs/screenshot.png)
 
@@ -18,15 +18,21 @@
 - **选区拖拽**：时间轴上紫色选区两端可拖，起始时间与截取时长自动同步
 - **片段 GIF**：默认 5 秒（可调起点/时长/帧率/宽度），调色板量化，循环播放
 - **可视化界面**：画面、选区、封面帧与 GIF 首帧缩略图、日志、进度都在一起
-- **命令行**：同样的能力，支持 `--json`，方便脚本批处理
-- **自带 ffmpeg**：打包进 exe，不用额外安装
-- **Windows exe**：GitHub Actions 自动构建单文件 `ClipCover.exe`
+- **批量处理**：一次选多个视频，统一参数逐个生成（失败的不影响其他）
+- **颜色数可调**：调色板颜色数 2–256，体积和质量自己权衡
+- **命令行**：同样的能力，支持多输入与 `--json`，方便脚本批处理
+- **自带 ffmpeg**：打包进 exe / app，不用额外安装
+- **开箱即用**：GitHub Actions 自动构建 Windows `ClipCover.exe` 与 macOS `ClipCover.app`
 
 ## 下载
 
 ### Windows（推荐）
 
 到 [Releases](https://github.com/AAAAyano206/clip-cover/releases) 下载最新的 `ClipCover.exe`，双击运行。exe 内置 ffmpeg 和图形界面，约 60MB。单文件 exe 可能被 Windows Defender 提示「未知发布者」，点「更多信息 → 仍要运行」即可。
+
+### macOS
+
+到 [Releases](https://github.com/AAAAyano206/clip-cover/releases) 下载 `ClipCover-macos.zip`，解压得到 `ClipCover.app` 拖进「应用程序」。首次打开如果提示「无法验证开发者」，去「系统设置 → 隐私与安全性」点「仍要打开」。
 
 ### 从源码安装
 
@@ -51,6 +57,7 @@ clip-cover                          # 打开图形界面
 clip-cover input.mp4                # 第一帧封面 + 5 秒 GIF
 clip-cover input.mp4 --cover-at 3.5 # 第 3.5 秒那一帧做封面
 clip-cover input.mp4 --start 12 --duration 5
+clip-cover a.mp4 b.mp4 -o ~/clips  # 批量：多个视频统一参数
 ```
 
 默认输出到视频同目录：
@@ -66,7 +73,7 @@ clip-cover input.mp4 --start 12 --duration 5
 
 ### 图形界面
 
-1. 点「选择视频…」选一个 MP4，界面自动读取时长/分辨率/帧率
+1. 点「选择视频…」选一个 MP4（按住 Shift/Ctrl 可多选，进入批量模式），界面自动读取时长/分辨率/帧率
 2. 在「实时预览」里拖动白色播放头到想当封面的位置，点「用当前帧作封面」
 3. 在时间轴上拖动紫色选区两端，圈出要转 GIF 的区间（或直接改起始时间/截取时长）
 4. 点 ▶ 可以实时播放看效果；设定 GIF 帧率与宽度
@@ -76,20 +83,21 @@ clip-cover input.mp4 --start 12 --duration 5
 ### 命令行
 
 ```text
-clip-cover [input] [-o 输出目录] [--start 秒] [--duration 秒]
-                [--cover-at 秒] [--fps 帧率] [--width 宽度]
+clip-cover [input ...] [-o 输出目录] [--start 秒] [--duration 秒]
+                [--cover-at 秒] [--fps 帧率] [--width 宽度] [--colors 颜色数]
                 [--no-loop] [--cover-only] [--gif-only] [--json] [--check]
 ```
 
 | 参数 | 说明 |
 | --- | --- |
-| `input` | 输入 MP4；省略时打开图形界面 |
+| `input` | 输入 MP4，可给多个做批量；省略时打开图形界面 |
 | `-o, --outdir` | 输出目录，默认视频所在目录 |
 | `--start` | 起始时间（秒），默认 0 |
 | `--duration` | 截取时长（秒），默认 5 |
 | `--cover-at` | 封面帧时间（秒），默认 0 即第一帧 |
 | `--fps` | GIF 帧率，默认 15 |
 | `--width` | GIF 宽度（像素），默认 480，高度按比例 |
+| `--colors` | 调色板颜色数 2–256，默认 256 |
 | `--no-loop` | 只播放一次 |
 | `--cover-only` | 只生成封面 |
 | `--gif-only` | 只生成 GIF |
@@ -105,6 +113,9 @@ clip-cover demo.mp4 --cover-only --cover-at 2.5
 # 截 00:01:20 起的 5 秒，GIF 宽 600
 clip-cover demo.mp4 --start 80 --duration 5 --width 600
 
+# 批量处理（--json 会输出数组）
+clip-cover a.mp4 b.mp4 -o out --duration 3 --width 640
+
 # 给脚本用
 clip-cover demo.mp4 --json
 ```
@@ -114,14 +125,16 @@ clip-cover demo.mp4 --json
 - 封面：`<视频名>-cover.png`，原始分辨率
 - GIF：`<视频名>-clip.gif`，宽度可配，高度等比
 
-## 打包 Windows exe（本地）
+## 打包可执行文件（本地）
 
-```bat
+```bash
 python -m pip install -e ".[dev]"
 pyinstaller packaging/clip-cover.spec --noconfirm
 ```
 
-产物在 `dist\ClipCover.exe`。懒人版直接双击 [`packaging\build_exe.bat`](packaging/build_exe.bat)。GitHub Actions 每次发版自动构建一次。
+- Windows：产物在 `dist\ClipCover.exe`，懒人版直接双击 [`packaging\build_exe.bat`](packaging/build_exe.bat)
+- macOS：产物是 `dist/ClipCover.app`，右键「打开」即可运行
+- GitHub Actions 每次发版自动构建 Windows exe 与 macOS app，Windows job 还会启动一次 exe 做冒烟测试
 
 ## 工作原理
 

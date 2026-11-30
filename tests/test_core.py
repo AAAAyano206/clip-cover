@@ -83,6 +83,18 @@ def test_make_gif(sample_video, tmp_path):
     assert 15 <= frames <= 20
 
 
+def test_make_gif_colors(sample_video, tmp_path):
+    target = tmp_path / "few-colors.gif"
+    result = make_gif(sample_video, target, duration=0.5, fps=8, width=160, colors=4)
+    assert result.frames >= 3
+    assert target.stat().st_size > 0
+
+
+def test_make_gif_bad_colors(sample_video, tmp_path):
+    with pytest.raises(ClipCoverError, match="颜色数"):
+        make_gif(sample_video, tmp_path / "x.gif", duration=0.5, width=160, colors=1)
+
+
 def test_make_gif_non_looping(sample_video, tmp_path):
     target = tmp_path / "once.gif"
     make_gif(sample_video, target, duration=0.5, fps=8, width=160, loop=False)

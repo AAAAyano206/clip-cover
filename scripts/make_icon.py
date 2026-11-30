@@ -45,6 +45,10 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     icon.save(out, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print("icon:", out, out.stat().st_size)
+
+    icns = ROOT / "packaging" / "icon.icns"
+    icon.save(icns, format="ICNS")
+    print("icns:", icns, icns.stat().st_size)
     return 0
 
 

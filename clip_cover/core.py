@@ -244,7 +244,7 @@ def default_output_paths(
     return folder / (source.stem + "-cover.png"), folder / (source.stem + "-clip.gif")
 
 
-def _validate(start: float, duration: float, fps: int, width: int) -> None:
+def _validate(start: float, duration: float, fps: int, width: int, colors: int = GIF_MAX_COLORS) -> None:
     if duration <= 0:
         raise ClipCoverError("截取时长必须大于 0 秒。")
     if start < 0:
@@ -253,6 +253,8 @@ def _validate(start: float, duration: float, fps: int, width: int) -> None:
         raise ClipCoverError("帧率需要在 1–60 之间。")
     if not (16 <= width <= 3840):
         raise ClipCoverError("宽度需要在 16–3840 像素之间。")
+    if not (2 <= colors <= GIF_MAX_COLORS):
+        raise ClipCoverError("颜色数需要在 2–256 之间。")
 
 
 def extract_cover(
@@ -300,13 +302,13 @@ def extract_cover(
     return CoverResult(path=target, width=info.width, height=info.height)
 
 
-def _build_gif_filter(fps: int, width: int) -> str:
+def _build_gif_filter(fps: int, width: int, colors: int = GIF_MAX_COLORS) -> str:
     stages = ["fps=%d" % fps]
     if width:
         stages.append("scale=%d:-1:flags=lanczos" % width)
     stages.append(
         "split[s0][s1];[s0]palettegen=max_colors=%d:stats_mode=diff[p];"
-        "[s1][p]paletteuse=dither=sierra2_4a" % GIF_MAX_COLORS
+        "[s1][p]paletteuse=dither=sierra2_4a" % colors
     )
     return ",".join(stages)
 
@@ -318,6 +320,7 @@ def make_gif(
     duration: float = DEFAULT_DURATION,
     fps: int = DEFAULT_FPS,
     width: int = DEFAULT_WIDTH,
+    colors: int = GIF_MAX_COLORS,
     loop: bool = True,
     on_progress: Optional[ProgressCallback] = None,
 ) -> GifResult:
@@ -326,7 +329,7 @@ def make_gif(
     target = Path(destination)
     if not source.is_file():
         raise ClipCoverError("文件不存在：%s" % source)
-    _validate(start, duration, fps, width)
+    _validate(start, duration, fps, width, colors)
 
     target.parent.mkdir(parents=True, exist_ok=True)
     if on_progress:
@@ -342,7 +345,7 @@ def make_gif(
         "-map",
         "0:v:0",
         "-vf",
-        _build_gif_filter(fps, width),
+        _build_gif_filter(fps, width, colors),
         "-loop",
         "0" if loop else "-1",
         str(target),
@@ -386,6 +389,7 @@ def generate(
     duration: float = DEFAULT_DURATION,
     fps: int = DEFAULT_FPS,
     width: int = DEFAULT_WIDTH,
+    colors: int = GIF_MAX_COLORS,
     loop: bool = True,
     with_cover: bool = True,
     with_gif: bool = True,
@@ -399,7 +403,7 @@ def generate(
     source = Path(source).expanduser()
     if not source.is_file():
         raise ClipCoverError("文件不存在：%s" % source)
-    _validate(start, duration, fps, width)
+    _validate(start, duration, fps, width, colors)
 
     outdir_path = Path(outdir).expanduser() if outdir else source.parent
     outdir_path.mkdir(parents=True, exist_ok=True)
@@ -422,6 +426,7 @@ def generate(
             duration=duration,
             fps=fps,
             width=width,
+            colors=colors,
             loop=loop,
             on_progress=on_progress,
         )

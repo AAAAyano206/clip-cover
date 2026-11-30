@@ -28,7 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
         prog="clip-cover",
         description="从 MP4 选帧做封面、截片段转 GIF。",
     )
-    parser.add_argument("input", nargs="?", help="输入视频文件（不填则打开图形界面）")
+    parser.add_argument(
+        "inputs",
+        nargs="*",
+        metavar="input",
+        help="输入视频文件，可给多个（不填则打开图形界面）",
+    )
     parser.add_argument(
         "-o", "--outdir", help="输出目录（默认与输入视频相同）"
     )
@@ -42,6 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="GIF 帧率（默认 15）")
     parser.add_argument(
         "--width", type=int, default=DEFAULT_WIDTH, help="GIF 宽度像素（默认 480）"
+    )
+    parser.add_argument(
+        "--colors",
+        type=int,
+        default=256,
+        help="GIF 调色板最大颜色数（2–256，默认 256）",
     )
     parser.add_argument("--no-loop", action="store_true", help="GIF 只播放一次")
     parser.add_argument(
@@ -69,67 +80,76 @@ def run(args: argparse.Namespace) -> int:
         print("ffmpeg: %s" % path)
         return 0
 
-    try:
-        result = generate(
-            args.input,
-            outdir=args.outdir,
-            start=args.start,
-            duration=args.duration,
-            fps=args.fps,
-            width=args.width,
-            loop=not args.no_loop,
-            with_cover=not args.gif_only,
-            with_gif=not args.cover_only,
-            cover_at=args.cover_at,
-            on_progress=lambda message: print("· " + message, file=sys.stderr),
-        )
-    except ClipCoverError as exc:
-        print("错误：%s" % exc, file=sys.stderr)
-        return 1
+    results = []
+    for path in args.inputs:
+        try:
+            results.append(
+                generate(
+                    path,
+                    outdir=args.outdir,
+                    start=args.start,
+                    duration=args.duration,
+                    fps=args.fps,
+                    width=args.width,
+                    colors=args.colors,
+                    loop=not args.no_loop,
+                    with_cover=not args.gif_only,
+                    with_gif=not args.cover_only,
+                    cover_at=args.cover_at,
+                    on_progress=lambda message: print("· " + message, file=sys.stderr),
+                )
+            )
+        except ClipCoverError as exc:
+            print("错误：%s" % exc, file=sys.stderr)
+            return 1
 
     if args.json:
-        payload = {
-            "input": str(result.input),
-            "cover": None,
-            "gif": None,
-        }
-        if result.cover:
-            payload["cover"] = {
-                "path": str(result.cover.path),
-                "width": result.cover.width,
-                "height": result.cover.height,
-            }
-        if result.gif:
-            payload["gif"] = {
-                "path": str(result.gif.path),
-                "width": result.gif.width,
-                "height": result.gif.height,
-                "duration": round(result.gif.duration, 2),
-                "fps": result.gif.fps,
-                "frames": result.gif.frames,
-                "bytes": result.gif.size_bytes,
-            }
+        payload = [_result_payload(result) for result in results]
+        if len(payload) == 1:
+            payload = payload[0]
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
-    if result.cover:
-        print(
-            "封面  %s  (%d×%d)"
-            % (result.cover.path, result.cover.width, result.cover.height)
-        )
-    if result.gif:
-        print(
-            "GIF   %s  (%.1fs · %d×%d · %d 帧 · %s)"
-            % (
-                result.gif.path,
-                result.gif.duration,
-                result.gif.width,
-                result.gif.height,
-                result.gif.frames,
-                _human_size(result.gif.size_bytes),
+    for result in results:
+        if result.cover:
+            print(
+                "封面  %s  (%d×%d)"
+                % (result.cover.path, result.cover.width, result.cover.height)
             )
-        )
+        if result.gif:
+            print(
+                "GIF   %s  (%.1fs · %d×%d · %d 帧 · %s)"
+                % (
+                    result.gif.path,
+                    result.gif.duration,
+                    result.gif.width,
+                    result.gif.height,
+                    result.gif.frames,
+                    _human_size(result.gif.size_bytes),
+                )
+            )
     return 0
+
+
+def _result_payload(result) -> dict:
+    payload = {"input": str(result.input), "cover": None, "gif": None}
+    if result.cover:
+        payload["cover"] = {
+            "path": str(result.cover.path),
+            "width": result.cover.width,
+            "height": result.cover.height,
+        }
+    if result.gif:
+        payload["gif"] = {
+            "path": str(result.gif.path),
+            "width": result.gif.width,
+            "height": result.gif.height,
+            "duration": round(result.gif.duration, 2),
+            "fps": result.gif.fps,
+            "frames": result.gif.frames,
+            "bytes": result.gif.size_bytes,
+        }
+    return payload
 
 
 def _human_size(size: int) -> str:
@@ -151,7 +171,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.check:
         return run(args)
-    if not args.input:
+    if not args.inputs:
         parser.print_help()
         return 2
     return run(args)

@@ -12,6 +12,14 @@ from PyInstaller.utils.hooks import collect_data_files
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(SPEC)))
 
+try:
+    import tomllib
+
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as fh:
+        VERSION = tomllib.load(fh)["project"]["version"]
+except Exception:  # noqa: BLE001
+    VERSION = "0.0.0"
+
 # 显式收集 imageio-ffmpeg 自带的 ffmpeg 二进制，确保 find_ffmpeg() 在
 # 打包后也能找到它（官方 hook 也会做一次，这里是双保险）。
 datas = collect_data_files("imageio_ffmpeg")
@@ -56,3 +64,20 @@ exe = EXE(
         else None
     ),
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        exe,
+        name="ClipCover.app",
+        icon=(
+            os.path.join(ROOT, "packaging", "icon.icns")
+            if os.path.exists(os.path.join(ROOT, "packaging", "icon.icns"))
+            else None
+        ),
+        bundle_identifier="io.github.ayano206.clipcover",
+        info_plist={
+            "NSHighResolutionCapable": True,
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+        },
+    )

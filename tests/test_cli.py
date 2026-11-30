@@ -119,6 +119,48 @@ def test_missing_file(tmp_path, capsys):
     assert "文件不存在" in capsys.readouterr().err
 
 
+def test_multiple_inputs(sample_video, tmp_path, capsys):
+    code = main(
+        [
+            str(sample_video),
+            str(sample_video),
+            "-o",
+            str(tmp_path),
+            "--duration",
+            "0.5",
+            "--fps",
+            "8",
+            "--width",
+            "160",
+            "--json",
+        ]
+    )
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert isinstance(payload, list) and len(payload) == 2
+
+
+def test_colors(sample_video, tmp_path):
+    code = main(
+        [
+            str(sample_video),
+            "-o",
+            str(tmp_path),
+            "--duration",
+            "0.5",
+            "--fps",
+            "8",
+            "--width",
+            "160",
+            "--colors",
+            "8",
+            "--gif-only",
+        ]
+    )
+    assert code == 0
+    assert (tmp_path / "sample-clip.gif").is_file()
+
+
 def test_check(capsys):
     assert main(["--check"]) == 0
     assert "ffmpeg:" in capsys.readouterr().out

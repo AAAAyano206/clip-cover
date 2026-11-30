@@ -95,6 +95,8 @@ class ClipCoverApp(tk.Tk):
         self._preview_item = None
         self._drag = None
         self._last_output: Optional[Path] = None
+        self._batch: list = []
+        self._batch_total = 0
         self._tl_total = 1.0
         self._tmpdir = Path(tempfile.mkdtemp(prefix="clip-cover-"))
         self._tmp_seq = 0
@@ -222,6 +224,7 @@ class ClipCoverApp(tk.Tk):
         self.dur_var = tk.StringVar(value="%.1f" % DEFAULT_DURATION)
         self.fps_var = tk.StringVar(value=str(DEFAULT_FPS))
         self.width_var = tk.StringVar(value=str(DEFAULT_WIDTH))
+        self.colors_var = tk.StringVar(value="256")
         self.start_var.trace_add("write", self._on_start_edit)
         self.dur_var.trace_add("write", self._on_dur_edit)
 
@@ -230,6 +233,7 @@ class ClipCoverApp(tk.Tk):
             ("截取时长（秒）", self.dur_var, 0.1, 600.0, 0.5),
             ("GIF 帧率", self.fps_var, 2, 50, 1),
             ("GIF 宽度（px）", self.width_var, 80, 1600, 20),
+            ("最大颜色数", self.colors_var, 2, 256, 16),
         ]
         for i, (label, var, low, high, step) in enumerate(rows, start=1):
             ttk.Label(settings, text=label, style="Card.TLabel").grid(row=i, column=0, sticky="w", pady=5)
@@ -245,20 +249,20 @@ class ClipCoverApp(tk.Tk):
 
         self.loop_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(settings, text="循环播放", variable=self.loop_var, style="TCheckbutton").grid(
-            row=5, column=0, columnspan=2, sticky="w", pady=(4, 8)
+            row=6, column=0, columnspan=2, sticky="w", pady=(4, 8)
         )
 
-        ttk.Separator(settings).grid(row=6, column=0, columnspan=2, sticky="ew", pady=6)
+        ttk.Separator(settings).grid(row=7, column=0, columnspan=2, sticky="ew", pady=6)
 
         self.cover_label = ttk.Label(settings, text="封面帧  00:00.0", style="Card.TLabel")
-        self.cover_label.grid(row=7, column=0, columnspan=2, sticky="w")
+        self.cover_label.grid(row=8, column=0, columnspan=2, sticky="w")
         ttk.Label(settings, text="用预览里的播放头挑一帧，点「用当前帧作封面」。", style="Muted.TLabel").grid(
-            row=8, column=0, columnspan=2, sticky="w", pady=(2, 10)
+            row=9, column=0, columnspan=2, sticky="w", pady=(2, 10)
         )
 
-        ttk.Label(settings, text="输出目录", style="Muted.TLabel").grid(row=9, column=0, columnspan=2, sticky="w")
+        ttk.Label(settings, text="输出目录", style="Muted.TLabel").grid(row=10, column=0, columnspan=2, sticky="w")
         outdir_row = ttk.Frame(settings, style="Card.TFrame")
-        outdir_row.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        outdir_row.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         outdir_row.grid_columnconfigure(0, weight=1)
         self.outdir_var = tk.StringVar()
         ttk.Entry(outdir_row, textvariable=self.outdir_var, style="TEntry").grid(row=0, column=0, sticky="ew")
@@ -269,8 +273,8 @@ class ClipCoverApp(tk.Tk):
             settings,
             text="默认输出到视频旁边：\n<文件名>-cover.png 与 <文件名>-clip.gif",
             style="Muted.TLabel",
-        ).grid(row=11, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        settings.grid_rowconfigure(12, weight=1)
+        ).grid(row=12, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        settings.grid_rowconfigure(13, weight=1)
 
         # ---- 预览 ----
         preview = ttk.Frame(body, style="Card.TFrame", padding=12)
@@ -382,22 +386,62 @@ class ClipCoverApp(tk.Tk):
     # ------------------------------------------------------------------
 
     def _choose_video(self) -> None:
-        path = filedialog.askopenfilename(
-            title="选择视频",
+        paths = filedialog.askopenfilenames(
+            title="选择视频（可多选，批量生成）",
             filetypes=[
                 ("视频文件", "*.mp4 *.mov *.mkv *.avi *.webm *.m4v"),
                 ("所有文件", "*.*"),
             ],
         )
-        if path:
-            self._load_video(Path(path))
+        if paths:
+            self._load_video_or_batch([Path(p) for p in paths])
 
     def _choose_outdir(self) -> None:
         path = filedialog.askdirectory(title="选择输出目录", initialdir=self.outdir_var.get() or str(self._video.parent if self._video else Path.home()))
         if path:
             self.outdir_var.set(path)
 
+    def _load_video_or_batch(self, paths: list) -> None:
+        if len(paths) == 1:
+            self._load_video(paths[0])
+            return
+        self._load_batch(paths)
+
+    def _load_batch(self, paths: list) -> None:
+        self._stop_play()
+        self._batch = list(paths)
+        self._batch_total = len(paths)
+        self._video = None
+        self._info = None
+        self.video_var.set("已选择 %d 个视频（批量模式）" % len(paths))
+        preview = "；".join(p.name for p in paths[:3])
+        if len(paths) > 3:
+            preview += " 等"
+        self.info_var.set("%d 个视频 · %s" % (len(paths), preview))
+        self.outdir_var.set("")
+        self.play_btn.configure(state="disabled")
+        self.cover_btn.configure(state="disabled")
+        self.generate_btn.configure(state="normal")
+        self.cover_label.configure(text="封面帧  各视频起始时间")
+        self.time_var.set("00:00.0 / 00:00.0")
+        self.timeline.delete("all")
+        self._tl_total = 1.0
+        self._draw_thumb_placeholder(self.cover_thumb)
+        self._clear_gif_thumb()
+        self.preview_canvas.delete("all")
+        self.preview_canvas.create_text(
+            CANVAS_W // 2,
+            CANVAS_H // 2,
+            text="批量模式：%d 个视频\n按统一参数生成，封面帧取各自起始时间" % len(paths),
+            fill="#8b89b0",
+            font=("Helvetica", 12),
+            justify="center",
+        )
+        self.log("批量模式：已选 %d 个视频，点「开始生成」逐个处理" % len(paths))
+        self.preview_hint.configure(text="批量模式 · 统一参数")
+
     def _load_video(self, path: Path) -> None:
+        self._batch = []
         try:
             info = probe(path)
         except ClipCoverError as exc:
@@ -824,22 +868,30 @@ class ClipCoverApp(tk.Tk):
     # ------------------------------------------------------------------
 
     def _start_generate(self) -> None:
-        if self._busy or not self._video:
+        if self._busy:
+            return
+        if not self._video and not self._batch:
             return
         try:
             start = float(self.start_var.get() or 0)
             duration = float(self.dur_var.get() or 0)
             fps = int(float(self.fps_var.get() or DEFAULT_FPS))
             width = int(float(self.width_var.get() or DEFAULT_WIDTH))
+            colors = int(float(self.colors_var.get() or 256))
         except ValueError:
-            messagebox.showwarning("参数不对", "起始时间、时长、帧率和宽度都必须是数字。", parent=self)
+            messagebox.showwarning("参数不对", "起始时间、时长、帧率、宽度和颜色数都必须是数字。", parent=self)
             return
         if duration <= 0:
             messagebox.showwarning("参数不对", "截取时长必须大于 0。", parent=self)
             return
-        outdir = self.outdir_var.get().strip() or str(self._video.parent)
+        outdir = self.outdir_var.get().strip()
         cover_at = self._cover_time
         loop = self.loop_var.get()
+
+        if self._batch:
+            self._start_batch_generate(start, duration, fps, width, colors, outdir, loop)
+            return
+        outdir = outdir or str(self._video.parent)
         self._stop_play()
         self._busy = True
         self.generate_btn.configure(state="disabled")
@@ -860,6 +912,7 @@ class ClipCoverApp(tk.Tk):
                     duration=duration,
                     fps=fps,
                     width=width,
+                    colors=colors,
                     loop=loop,
                     cover_at=cover_at,
                     on_progress=lambda message: self._post(self.log, message),
@@ -875,6 +928,79 @@ class ClipCoverApp(tk.Tk):
             self._post(self._on_generated, result)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _start_batch_generate(
+        self, start: float, duration: float, fps: int, width: int, colors: int, outdir: str, loop: bool
+    ) -> None:
+        self._stop_play()
+        self._busy = True
+        self.generate_btn.configure(state="disabled")
+        self.progress.stop()
+        self.progress.configure(mode="determinate", value=0)
+        self.preview_hint.configure(text="批量生成中…")
+        total = len(self._batch)
+        self.log(
+            "批量开始：%d 个视频 / 起始 %.1fs / 时长 %.1fs / %dfps / %dpx / %d 色"
+            % (total, start, duration, fps, width, colors)
+        )
+        batch = list(self._batch)
+
+        def worker() -> None:
+            results, errors = [], []
+            for index, video in enumerate(batch, start=1):
+                self._post(self.log, "（%d/%d）%s" % (index, total, video.name))
+                try:
+                    result = generate(
+                        video,
+                        outdir=outdir or None,
+                        start=start,
+                        duration=duration,
+                        fps=fps,
+                        width=width,
+                        colors=colors,
+                        loop=loop,
+                        cover_at=start,
+                        on_progress=lambda message: self._post(self.log, message),
+                    )
+                    results.append(result)
+                except ClipCoverError as exc:
+                    errors.append((video.name, str(exc)))
+                    self._post(self.log, "失败：%s · %s" % (video.name, exc), "err")
+                except Exception as exc:  # noqa: BLE001
+                    errors.append((video.name, str(exc)))
+                    self._post(self.log, "失败：%s · %s" % (video.name, exc), "err")
+                self._post(self._set_batch_progress, index, total)
+            self._post(self._on_batch_done, results, errors)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_batch_progress(self, done: int, total: int) -> None:
+        self.progress.configure(value=round(done * 100.0 / max(1, total)))
+
+    def _on_batch_done(self, results: list, errors: list) -> None:
+        self._busy = False
+        self.progress.stop()
+        self.progress.configure(mode="determinate", value=100)
+        self.generate_btn.configure(state="normal")
+        if results:
+            last = results[-1]
+            self._last_output = (last.cover or last.gif).path.parent
+            self.open_btn.configure(state="normal")
+            if last.cover:
+                self._load_cover_thumb(last.cover.path)
+            if last.gif:
+                self._load_gif_thumb(last.gif.path)
+        if errors:
+            self.preview_hint.configure(text="批量完成，有 %d 个失败" % len(errors))
+            self.log("批量完成：%d 成功，%d 失败" % (len(results), len(errors)), "err")
+            messagebox.showwarning(
+                "部分失败",
+                "\n".join("%s：%s" % (name, msg) for name, msg in errors[:6]),
+                parent=self,
+            )
+        else:
+            self.preview_hint.configure(text="批量完成，共 %d 个" % len(results))
+            self.log("批量完成：%d 个视频全部成功" % len(results), "ok")
 
     def _on_generate_error(self, message: str) -> None:
         self._busy = False

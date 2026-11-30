@@ -22,3 +22,23 @@ def test_app_builds():
         assert app.log_text.get("1.0", "end").strip()
     finally:
         app.destroy()
+
+
+def test_batch_mode(sample_video, tmp_path):
+    from clip_cover.gui import ClipCoverApp
+
+    try:
+        app = ClipCoverApp()
+    except tk.TclError:
+        pytest.skip("当前环境没有图形显示")
+    copy = tmp_path / "second.mp4"
+    copy.write_bytes(sample_video.read_bytes())
+    try:
+        app.withdraw()
+        app._load_batch([sample_video, copy])
+        assert "批量模式" in app.video_var.get()
+        assert str(app.generate_btn["state"]) == "normal"
+        assert len(app._batch) == 2
+        assert "各视频起始时间" in app.cover_label.cget("text")
+    finally:
+        app.destroy()
