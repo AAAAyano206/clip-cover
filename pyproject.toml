@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clip-cover"
+version = "0.1.0"
+description = "从 MP4 截取首帧封面与指定片段 GIF 的可视化小工具"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "ayano" }]
+keywords = ["cli", "tool"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+clip-cover = "clip_cover.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/AAAAyano206/clip-cover"
+Repository = "https://github.com/AAAAyano206/clip-cover"
+
+[tool.hatch.build.targets.wheel]
+packages = ["clip_cover"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
