@@ -10,13 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.9", "3.12"]
-        exclude:
+        include:
+          # Python 3.9 在 ubuntu-latest（26.04）上没有预编译版本，退回 22.04。
+          - os: ubuntu-22.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
           - os: windows-latest
-            python-version: "3.9"
+            python-version: "3.12"
           - os: macos-latest
-            python-version: "3.9"
+            python-version: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
