@@ -21,6 +21,15 @@ DEFAULT_DURATION = 5.0
 DEFAULT_FPS = 15
 DEFAULT_WIDTH = 480
 GIF_MAX_COLORS = 256
+# 封面比例：短视频平台常用的横版与竖版
+COVER_16X9 = (1920, 1080)
+COVER_9X16 = (1080, 1920)
+VERTICAL_FITS = ("blur", "crop", "pad")
+VERTICAL_FIT_LABELS = {
+    "blur": "模糊背景",
+    "crop": "居中裁剪",
+    "pad": "留黑边",
+}
 
 
 class ClipCoverError(RuntimeError):
@@ -57,6 +66,7 @@ class CoverResult:
     path: Path
     width: int = 0
     height: int = 0
+    variant: str = ""
 
 
 @dataclass
@@ -74,6 +84,7 @@ class GifResult:
 class GenerateResult:
     input: Path
     cover: Optional[CoverResult] = None
+    cover_9x16: Optional[CoverResult] = None
     gif: Optional[GifResult] = None
     messages: List[str] = field(default_factory=list)
 
@@ -238,10 +249,55 @@ def format_time(seconds: float) -> str:
 def default_output_paths(
     source: os.PathLike | str, outdir: Optional[os.PathLike | str] = None
 ) -> tuple:
-    """返回 (封面路径, GIF 路径)。默认输出到源文件旁边。"""
+    """返回 (16:9 封面路径, 9:16 封面路径, GIF 路径)。默认输出到源文件旁边。"""
     source = Path(source)
     folder = Path(outdir).expanduser() if outdir else source.parent
-    return folder / (source.stem + "-cover.png"), folder / (source.stem + "-clip.gif")
+    stem = source.stem
+    return (
+        folder / (stem + "-cover-16x9.png"),
+        folder / (stem + "-cover-9x16.png"),
+        folder / (stem + "-clip.gif"),
+    )
+
+
+def parse_size(text: str) -> tuple:
+    """把 "1920x1080" / "1920×1080" 解析成 (宽, 高)。"""
+    text = str(text or "").strip()
+    parts = re.split(r"[xX×*]", text)
+    if len(parts) != 2:
+        raise ClipCoverError("尺寸格式应为「宽x高」，例如 1920x1080。")
+    try:
+        width, height = int(parts[0]), int(parts[1])
+    except ValueError:
+        raise ClipCoverError("尺寸格式应为「宽x高」，例如 1920x1080。") from None
+    if not (16 <= width <= 8192 and 16 <= height <= 8192):
+        raise ClipCoverError("封面尺寸需要在 16–8192 像素之间。")
+    return width, height
+
+
+def _cover_filter(size: tuple, fit: str = "crop") -> str:
+    """把画面缩放/填充到目标尺寸的 ffmpeg 滤镜。"""
+    width, height = size
+    if fit == "pad":
+        return "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black" % (
+            width,
+            height,
+            width,
+            height,
+        )
+    if fit == "blur":
+        return (
+            "split[bg][fg];"
+            "[bg]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,boxblur=24:2[blurred];"
+            "[fg]scale=%d:%d:force_original_aspect_ratio=decrease[front];"
+            "[blurred][front]overlay=(W-w)/2:(H-h)/2"
+        ) % (width, height, width, height, width, height)
+    return "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d" % (
+        width,
+        height,
+        width,
+        height,
+    )
 
 
 def _validate(start: float, duration: float, fps: int, width: int, colors: int = GIF_MAX_COLORS) -> None:
@@ -261,9 +317,15 @@ def extract_cover(
     source: os.PathLike | str,
     destination: os.PathLike | str,
     at: float = 0.0,
+    size: Optional[tuple] = None,
+    fit: str = "crop",
     on_progress: Optional[ProgressCallback] = None,
 ) -> CoverResult:
-    """把视频指定时间点的画面保存成 PNG 封面（默认第一帧）。"""
+    """把视频指定时间点的画面保存成 PNG 封面。
+
+    size 为 None 时按原始分辨率输出；给了 (宽, 高) 就缩放/填充到该尺寸。
+    fit 控制画面怎么适配目标比例：crop 居中裁剪、blur 模糊背景、pad 留黑边。
+    """
     source = Path(source)
     target = Path(destination)
     if not source.is_file():
@@ -281,25 +343,22 @@ def extract_cover(
     if on_progress:
         on_progress("正在提取封面帧（%s）…" % format_time(at))
 
-    _run_ffmpeg(
-        [
-            "-i",
-            str(source),
-            "-ss",
-            "%.3f" % at,
-            "-map",
-            "0:v:0",
-            "-frames:v",
-            "1",
-            "-f",
-            "image2",
-            str(target),
-        ]
-    )
+    args = ["-i", str(source), "-ss", "%.3f" % at, "-map", "0:v:0", "-frames:v", "1"]
+    if size:
+        if fit not in VERTICAL_FITS:
+            raise ClipCoverError("封面填充方式只能是 %s。" % "、".join(VERTICAL_FITS))
+        args += ["-vf", _cover_filter(size, fit)]
+    args += ["-f", "image2", str(target)]
+
+    _run_ffmpeg(args)
     if not target.is_file() or target.stat().st_size == 0:
         raise ClipCoverError("封面帧提取失败，没有生成封面文件。")
 
-    return CoverResult(path=target, width=info.width, height=info.height)
+    if size:
+        width, height = size
+    else:
+        width, height = info.width, info.height
+    return CoverResult(path=target, width=width, height=height)
 
 
 def _build_gif_filter(fps: int, width: int, colors: int = GIF_MAX_COLORS) -> str:
@@ -394,9 +453,12 @@ def generate(
     with_cover: bool = True,
     with_gif: bool = True,
     cover_at: float = 0.0,
+    cover_16x9: tuple = COVER_16X9,
+    cover_9x16: tuple = COVER_9X16,
+    vertical_fit: str = "blur",
     on_progress: Optional[ProgressCallback] = None,
 ) -> GenerateResult:
-    """一次完成封面 + GIF，返回所有产物路径。"""
+    """一次完成横版 + 竖版封面和 GIF，返回所有产物路径。"""
     if not with_cover and not with_gif:
         raise ClipCoverError("封面和 GIF 至少要生成一个。")
 
@@ -405,17 +467,36 @@ def generate(
         raise ClipCoverError("文件不存在：%s" % source)
     _validate(start, duration, fps, width, colors)
 
+    if vertical_fit not in VERTICAL_FITS:
+        raise ClipCoverError("竖版填充方式只能是 %s。" % "、".join(VERTICAL_FITS))
+
     outdir_path = Path(outdir).expanduser() if outdir else source.parent
     outdir_path.mkdir(parents=True, exist_ok=True)
-    cover_path, gif_path = default_output_paths(source, outdir_path)
+    cover_path, cover9_path, gif_path = default_output_paths(source, outdir_path)
 
     result = GenerateResult(input=source)
     if with_cover:
         result.messages.append("提取封面帧（%s）" % format_time(cover_at))
         result.cover = extract_cover(
-            source, cover_path, at=cover_at, on_progress=on_progress
+            source,
+            cover_path,
+            at=cover_at,
+            size=cover_16x9,
+            fit="crop",
+            on_progress=on_progress,
         )
-        result.messages.append("封面：%s" % result.cover.path.name)
+        result.cover.variant = "16x9"
+        result.messages.append("封面 16:9：%s" % result.cover.path.name)
+        result.cover_9x16 = extract_cover(
+            source,
+            cover9_path,
+            at=cover_at,
+            size=cover_9x16,
+            fit=vertical_fit,
+            on_progress=on_progress,
+        )
+        result.cover_9x16.variant = "9x16"
+        result.messages.append("封面 9:16：%s" % result.cover_9x16.path.name)
 
     if with_gif:
         result.messages.append("截取 %.1f 秒生成 GIF" % duration)

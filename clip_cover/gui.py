@@ -18,16 +18,19 @@ from typing import Optional
 from PIL import Image, ImageTk
 
 from .core import (
+    COVER_16X9,
+    COVER_9X16,
     DEFAULT_DURATION,
     DEFAULT_FPS,
     DEFAULT_WIDTH,
     ClipCoverError,
     VideoInfo,
-    format_time,
     extract_cover,
     extract_gif_frame,
     find_ffmpeg,
+    format_time,
     generate,
+    parse_size,
     probe,
 )
 
@@ -46,7 +49,10 @@ TRACK = "#2a2d3f"
 PREVIEW_FPS = 10
 PREVIEW_WIDTH = 320
 CANVAS_W, CANVAS_H = 320, 180
-THUMB_W, THUMB_H = 120, 68
+THUMB_16_W, THUMB_16_H = 120, 68
+THUMB_9_W, THUMB_9_H = 68, 120
+FIT_LABELS = {"blur": "模糊背景", "crop": "居中裁剪", "pad": "留黑边"}
+FIT_KEYS = {v: k for k, v in FIT_LABELS.items()}
 TL_PAD = 14
 TL_HEIGHT = 44
 
@@ -68,8 +74,8 @@ class ClipCoverApp(tk.Tk):
         super().__init__()
         self.title("Clip Cover — 选帧封面 + 片段 GIF")
         self.configure(bg=BG)
-        self.geometry("1040x800")
-        self.minsize(960, 720)
+        self.geometry("1040x840")
+        self.minsize(960, 760)
 
         self._video: Optional[Path] = None
         self._info: Optional[VideoInfo] = None
@@ -92,6 +98,8 @@ class ClipCoverApp(tk.Tk):
         self._photo = None
         self._cover_photo = None
         self._gif_photo = None
+        self._thumb_token = 0
+        self._gif_token = 0
         self._preview_item = None
         self._drag = None
         self._last_output: Optional[Path] = None
@@ -158,6 +166,23 @@ class ClipCoverApp(tk.Tk):
             insertcolor=TEXT,
         )
         style.configure("TEntry", fieldbackground=CARD_HI, foreground=TEXT, insertcolor=TEXT, borderwidth=0)
+        style.configure(
+            "TCombobox",
+            fieldbackground=CARD_HI,
+            background=CARD_HI,
+            foreground=TEXT,
+            arrowcolor=TEXT,
+            bordercolor=CARD_HI,
+            lightcolor=CARD_HI,
+            darkcolor=CARD_HI,
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", CARD_HI)],
+            foreground=[("readonly", TEXT)],
+            selectbackground=[("readonly", CARD_HI)],
+            selectforeground=[("readonly", TEXT)],
+        )
         style.configure("TCheckbutton", background=CARD, foreground=TEXT)
         style.map("TCheckbutton", background=[("active", CARD)])
         style.configure(
@@ -225,6 +250,9 @@ class ClipCoverApp(tk.Tk):
         self.fps_var = tk.StringVar(value=str(DEFAULT_FPS))
         self.width_var = tk.StringVar(value=str(DEFAULT_WIDTH))
         self.colors_var = tk.StringVar(value="256")
+        self.cover16_var = tk.StringVar(value="%dx%d" % COVER_16X9)
+        self.cover9_var = tk.StringVar(value="%dx%d" % COVER_9X16)
+        self.vertical_fit_var = tk.StringVar(value=FIT_LABELS["blur"])
         self.start_var.trace_add("write", self._on_start_edit)
         self.dur_var.trace_add("write", self._on_dur_edit)
 
@@ -236,7 +264,7 @@ class ClipCoverApp(tk.Tk):
             ("最大颜色数", self.colors_var, 2, 256, 16),
         ]
         for i, (label, var, low, high, step) in enumerate(rows, start=1):
-            ttk.Label(settings, text=label, style="Card.TLabel").grid(row=i, column=0, sticky="w", pady=5)
+            ttk.Label(settings, text=label, style="Card.TLabel").grid(row=i, column=0, sticky="w", pady=3)
             ttk.Spinbox(
                 settings,
                 textvariable=var,
@@ -245,24 +273,48 @@ class ClipCoverApp(tk.Tk):
                 increment=step,
                 style="TSpinbox",
                 width=10,
-            ).grid(row=i, column=1, sticky="e", pady=5)
+            ).grid(row=i, column=1, sticky="e", pady=3)
 
         self.loop_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(settings, text="循环播放", variable=self.loop_var, style="TCheckbutton").grid(
-            row=6, column=0, columnspan=2, sticky="w", pady=(4, 8)
+            row=6, column=0, columnspan=2, sticky="w", pady=(4, 6)
         )
 
-        ttk.Separator(settings).grid(row=7, column=0, columnspan=2, sticky="ew", pady=6)
+        ttk.Separator(settings).grid(row=7, column=0, columnspan=2, sticky="ew", pady=4)
+
+        ttk.Label(settings, text="封面 16:9（宽x高）", style="Card.TLabel").grid(
+            row=8, column=0, sticky="w", pady=2
+        )
+        ttk.Entry(settings, textvariable=self.cover16_var, style="TEntry", width=12).grid(
+            row=8, column=1, sticky="e", pady=2
+        )
+        ttk.Label(settings, text="封面 9:16（宽x高）", style="Card.TLabel").grid(
+            row=9, column=0, sticky="w", pady=2
+        )
+        ttk.Entry(settings, textvariable=self.cover9_var, style="TEntry", width=12).grid(
+            row=9, column=1, sticky="e", pady=2
+        )
+        ttk.Label(settings, text="竖版填充", style="Card.TLabel").grid(row=10, column=0, sticky="w", pady=2)
+        ttk.Combobox(
+            settings,
+            textvariable=self.vertical_fit_var,
+            values=list(FIT_LABELS.values()),
+            state="readonly",
+            style="TCombobox",
+            width=10,
+        ).grid(row=10, column=1, sticky="e", pady=2)
+
+        ttk.Separator(settings).grid(row=11, column=0, columnspan=2, sticky="ew", pady=4)
 
         self.cover_label = ttk.Label(settings, text="封面帧  00:00.0", style="Card.TLabel")
-        self.cover_label.grid(row=8, column=0, columnspan=2, sticky="w")
+        self.cover_label.grid(row=12, column=0, columnspan=2, sticky="w")
         ttk.Label(settings, text="用预览里的播放头挑一帧，点「用当前帧作封面」。", style="Muted.TLabel").grid(
-            row=9, column=0, columnspan=2, sticky="w", pady=(2, 10)
+            row=13, column=0, columnspan=2, sticky="w", pady=(2, 8)
         )
 
-        ttk.Label(settings, text="输出目录", style="Muted.TLabel").grid(row=10, column=0, columnspan=2, sticky="w")
+        ttk.Label(settings, text="输出目录", style="Muted.TLabel").grid(row=14, column=0, columnspan=2, sticky="w")
         outdir_row = ttk.Frame(settings, style="Card.TFrame")
-        outdir_row.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        outdir_row.grid(row=15, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         outdir_row.grid_columnconfigure(0, weight=1)
         self.outdir_var = tk.StringVar()
         ttk.Entry(outdir_row, textvariable=self.outdir_var, style="TEntry").grid(row=0, column=0, sticky="ew")
@@ -271,10 +323,10 @@ class ClipCoverApp(tk.Tk):
         )
         ttk.Label(
             settings,
-            text="默认输出到视频旁边：\n<文件名>-cover.png 与 <文件名>-clip.gif",
+            text="默认输出到视频旁边：\n<文件名>-cover-16x9.png、<文件名>-cover-9x16.png\n与 <文件名>-clip.gif",
             style="Muted.TLabel",
-        ).grid(row=12, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        settings.grid_rowconfigure(13, weight=1)
+        ).grid(row=16, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        settings.grid_rowconfigure(17, weight=1)
 
         # ---- 预览 ----
         preview = ttk.Frame(body, style="Card.TFrame", padding=12)
@@ -323,19 +375,28 @@ class ClipCoverApp(tk.Tk):
 
         thumbs = ttk.Frame(preview, style="Card.TFrame")
         thumbs.grid(row=4, column=0, sticky="w", pady=(8, 0))
-        thumb_cover = ttk.Frame(thumbs, style="Card.TFrame")
-        thumb_cover.grid(row=0, column=0, sticky="w")
-        ttk.Label(thumb_cover, text="封面帧", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
-        self.cover_thumb = tk.Canvas(
-            thumb_cover, width=THUMB_W, height=THUMB_H, bg="#05060c", highlightthickness=0
+
+        thumb16 = ttk.Frame(thumbs, style="Card.TFrame")
+        thumb16.grid(row=0, column=0, sticky="nw")
+        ttk.Label(thumb16, text="16:9 封面", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        self.cover16_thumb = tk.Canvas(
+            thumb16, width=THUMB_16_W, height=THUMB_16_H, bg="#05060c", highlightthickness=0
         )
-        self.cover_thumb.grid(row=1, column=0, pady=(2, 0))
+        self.cover16_thumb.grid(row=1, column=0, pady=(2, 0))
+
+        thumb9 = ttk.Frame(thumbs, style="Card.TFrame")
+        thumb9.grid(row=0, column=1, sticky="nw", padx=(14, 0))
+        ttk.Label(thumb9, text="9:16 封面", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        self.cover9_thumb = tk.Canvas(
+            thumb9, width=THUMB_9_W, height=THUMB_9_H, bg="#05060c", highlightthickness=0
+        )
+        self.cover9_thumb.grid(row=1, column=0, pady=(2, 0))
 
         thumb_gif = ttk.Frame(thumbs, style="Card.TFrame")
-        thumb_gif.grid(row=0, column=1, sticky="w", padx=(16, 0))
+        thumb_gif.grid(row=0, column=2, sticky="nw", padx=(14, 0))
         ttk.Label(thumb_gif, text="GIF · 首帧", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
         self.gif_thumb = tk.Canvas(
-            thumb_gif, width=THUMB_W, height=THUMB_H, bg="#05060c", highlightthickness=0
+            thumb_gif, width=THUMB_16_W, height=THUMB_16_H, bg="#05060c", highlightthickness=0
         )
         self.gif_thumb.grid(row=1, column=0, pady=(2, 0))
 
@@ -372,13 +433,16 @@ class ClipCoverApp(tk.Tk):
         )
         self.generate_btn.grid(row=0, column=1, sticky="e")
 
-        self._draw_thumb_placeholder(self.cover_thumb)
+        self._draw_thumb_placeholder(self.cover16_thumb)
+        self._draw_thumb_placeholder(self.cover9_thumb)
         self._draw_thumb_placeholder(self.gif_thumb)
 
     def _draw_thumb_placeholder(self, canvas: tk.Canvas) -> None:
         canvas.delete("all")
+        width = int(canvas.cget("width"))
+        height = int(canvas.cget("height"))
         canvas.create_text(
-            THUMB_W // 2, THUMB_H // 2, text="—", fill="#3c3f56", font=("Helvetica", 14)
+            width // 2, height // 2, text="—", fill="#3c3f56", font=("Helvetica", 14)
         )
 
     # ------------------------------------------------------------------
@@ -426,7 +490,8 @@ class ClipCoverApp(tk.Tk):
         self.time_var.set("00:00.0 / 00:00.0")
         self.timeline.delete("all")
         self._tl_total = 1.0
-        self._draw_thumb_placeholder(self.cover_thumb)
+        self._draw_thumb_placeholder(self.cover16_thumb)
+        self._draw_thumb_placeholder(self.cover9_thumb)
         self._clear_gif_thumb()
         self.preview_canvas.delete("all")
         self.preview_canvas.create_text(
@@ -822,34 +887,57 @@ class ClipCoverApp(tk.Tk):
     # 封面帧缩略图
     # ------------------------------------------------------------------
 
+    def _fit_key(self) -> str:
+        return FIT_KEYS.get(self.vertical_fit_var.get(), "blur")
+
     def _request_cover_thumb(self) -> None:
         if not self._video:
             return
         at = self._cover_time
+        fit = self._fit_key()
+        video = self._video
+        self._tmp_seq += 1
+        target9 = self._tmpdir / ("cover9-%d.png" % self._tmp_seq)
+        self._thumb_token += 1
+        token = self._thumb_token
 
         def worker() -> None:
             try:
-                img = self._grab_frame(at, THUMB_W * 2)
+                img16 = self._grab_frame(at, THUMB_16_W * 2)
+            except Exception:  # noqa: BLE001
+                img16 = None
+            if token != self._thumb_token or self._closing:
+                return
+            if img16 is not None and not self._closing:
+                self._post(
+                    self._show_thumb, self.cover16_thumb, img16, "cover16", THUMB_16_W, THUMB_16_H
+                )
+            try:
+                extract_cover(
+                    video,
+                    target9,
+                    at=at,
+                    size=(THUMB_9_W * 3, THUMB_9_H * 3),
+                    fit=fit,
+                )
+                img9 = Image.open(target9).convert("RGB")
             except Exception:  # noqa: BLE001
                 return
-            if self._closing:
+            if token != self._thumb_token or self._closing:
                 return
-            self._post(self._show_thumb, self.cover_thumb, img, "cover")
+            self._post(self._show_thumb, self.cover9_thumb, img9, "cover9", THUMB_9_W, THUMB_9_H)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _show_thumb(self, canvas: tk.Canvas, img: Image.Image, key: str) -> None:
+    def _show_thumb(self, canvas: tk.Canvas, img: Image.Image, key: str, width: int, height: int) -> None:
         if self._closing:
             return
         img = img.copy()
-        img.thumbnail((THUMB_W, THUMB_H), Image.LANCZOS)
+        img.thumbnail((width, height), Image.LANCZOS)
         photo = ImageTk.PhotoImage(img)
-        if key == "cover":
-            self._cover_photo = photo
-        else:
-            self._gif_photo = photo
+        setattr(self, "_%s_photo" % key, photo)
         canvas.delete("all")
-        canvas.create_image(THUMB_W // 2, THUMB_H // 2, anchor="center", image=photo)
+        canvas.create_image(width // 2, height // 2, anchor="center", image=photo)
 
     def _clear_gif_thumb(self) -> None:
         self._draw_thumb_placeholder(self.gif_thumb)
@@ -878,8 +966,13 @@ class ClipCoverApp(tk.Tk):
             fps = int(float(self.fps_var.get() or DEFAULT_FPS))
             width = int(float(self.width_var.get() or DEFAULT_WIDTH))
             colors = int(float(self.colors_var.get() or 256))
+            size16 = parse_size(self.cover16_var.get())
+            size9 = parse_size(self.cover9_var.get())
         except ValueError:
             messagebox.showwarning("参数不对", "起始时间、时长、帧率、宽度和颜色数都必须是数字。", parent=self)
+            return
+        except ClipCoverError as exc:
+            messagebox.showwarning("参数不对", str(exc), parent=self)
             return
         if duration <= 0:
             messagebox.showwarning("参数不对", "截取时长必须大于 0。", parent=self)
@@ -887,9 +980,10 @@ class ClipCoverApp(tk.Tk):
         outdir = self.outdir_var.get().strip()
         cover_at = self._cover_time
         loop = self.loop_var.get()
+        fit = self._fit_key()
 
         if self._batch:
-            self._start_batch_generate(start, duration, fps, width, colors, outdir, loop)
+            self._start_batch_generate(start, duration, fps, width, colors, outdir, loop, size16, size9, fit)
             return
         outdir = outdir or str(self._video.parent)
         self._stop_play()
@@ -901,6 +995,10 @@ class ClipCoverApp(tk.Tk):
         self.log(
             "开始生成：起始 %.1fs / 时长 %.1fs / %dfps / %dpx / 封面帧 %s"
             % (start, duration, fps, width, format_time(cover_at))
+        )
+        self.log(
+            "封面：16:9 %dx%d、9:16 %dx%d（%s）"
+            % (size16[0], size16[1], size9[0], size9[1], FIT_LABELS[fit])
         )
 
         def worker() -> None:
@@ -915,6 +1013,9 @@ class ClipCoverApp(tk.Tk):
                     colors=colors,
                     loop=loop,
                     cover_at=cover_at,
+                    cover_16x9=size16,
+                    cover_9x16=size9,
+                    vertical_fit=fit,
                     on_progress=lambda message: self._post(self.log, message),
                 )
             except ClipCoverError as exc:
@@ -930,7 +1031,17 @@ class ClipCoverApp(tk.Tk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _start_batch_generate(
-        self, start: float, duration: float, fps: int, width: int, colors: int, outdir: str, loop: bool
+        self,
+        start: float,
+        duration: float,
+        fps: int,
+        width: int,
+        colors: int,
+        outdir: str,
+        loop: bool,
+        size16: tuple,
+        size9: tuple,
+        fit: str,
     ) -> None:
         self._stop_play()
         self._busy = True
@@ -940,8 +1051,8 @@ class ClipCoverApp(tk.Tk):
         self.preview_hint.configure(text="批量生成中…")
         total = len(self._batch)
         self.log(
-            "批量开始：%d 个视频 / 起始 %.1fs / 时长 %.1fs / %dfps / %dpx / %d 色"
-            % (total, start, duration, fps, width, colors)
+            "批量开始：%d 个视频 / 起始 %.1fs / 时长 %.1fs / %dfps / %dpx / %d 色 / 封面 %dx%d + %dx%d"
+            % (total, start, duration, fps, width, colors, size16[0], size16[1], size9[0], size9[1])
         )
         batch = list(self._batch)
 
@@ -960,6 +1071,9 @@ class ClipCoverApp(tk.Tk):
                         colors=colors,
                         loop=loop,
                         cover_at=start,
+                        cover_16x9=size16,
+                        cover_9x16=size9,
+                        vertical_fit=fit,
                         on_progress=lambda message: self._post(self.log, message),
                     )
                     results.append(result)
@@ -987,7 +1101,9 @@ class ClipCoverApp(tk.Tk):
             self._last_output = (last.cover or last.gif).path.parent
             self.open_btn.configure(state="normal")
             if last.cover:
-                self._load_cover_thumb(last.cover.path)
+                self._load_cover_thumb(last.cover.path, "cover16")
+            if last.cover_9x16:
+                self._load_cover_thumb(last.cover_9x16.path, "cover9")
             if last.gif:
                 self._load_gif_thumb(last.gif.path)
         if errors:
@@ -1019,8 +1135,19 @@ class ClipCoverApp(tk.Tk):
         self._last_output = (result.cover or result.gif).path.parent
         self.open_btn.configure(state="normal")
         if result.cover:
-            self.log("封面完成：%s (%d×%d)" % (result.cover.path.name, result.cover.width, result.cover.height), "ok")
-            self._load_cover_thumb(result.cover.path)
+            self.log("封面 16:9 完成：%s (%d×%d)" % (result.cover.path.name, result.cover.width, result.cover.height), "ok")
+            self._load_cover_thumb(result.cover.path, "cover16")
+        if result.cover_9x16:
+            self.log(
+                "封面 9:16 完成：%s (%d×%d)"
+                % (
+                    result.cover_9x16.path.name,
+                    result.cover_9x16.width,
+                    result.cover_9x16.height,
+                ),
+                "ok",
+            )
+            self._load_cover_thumb(result.cover_9x16.path, "cover9")
         if result.gif:
             self.log(
                 "GIF 完成：%s (%.1fs · %d×%d · %d 帧 · %s)"
@@ -1038,13 +1165,23 @@ class ClipCoverApp(tk.Tk):
         self.log("全部完成，输出目录：%s" % self._last_output, "ok")
         self.preview_hint.configure(text="已生成，可以打开输出目录")
 
-    def _load_cover_thumb(self, path: Path) -> None:
+    def _load_cover_thumb(self, path: Path, key: str = "cover16") -> None:
+        if key == "cover9":
+            canvas, width, height = self.cover9_thumb, THUMB_9_W, THUMB_9_H
+        else:
+            canvas, width, height = self.cover16_thumb, THUMB_16_W, THUMB_16_H
+
+        self._thumb_token += 1
+        token = self._thumb_token
+
         def worker() -> None:
             try:
                 img = Image.open(path).convert("RGB")
             except Exception:  # noqa: BLE001
                 return
-            self._post(self._show_thumb, self.cover_thumb, img, "cover")
+            if token != self._thumb_token or self._closing:
+                return
+            self._post(self._show_thumb, canvas, img, key, width, height)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1052,13 +1189,18 @@ class ClipCoverApp(tk.Tk):
         self._tmp_seq += 1
         target = self._tmpdir / ("gif-frame-%d.png" % self._tmp_seq)
 
+        self._gif_token += 1
+        token = self._gif_token
+
         def worker() -> None:
             try:
                 extract_gif_frame(path, target)
                 img = Image.open(target).convert("RGB")
             except Exception:  # noqa: BLE001
                 return
-            self._post(self._show_thumb, self.gif_thumb, img, "gif")
+            if token != self._gif_token or self._closing:
+                return
+            self._post(self._show_thumb, self.gif_thumb, img, "gif", THUMB_16_W, THUMB_16_H)
 
         threading.Thread(target=worker, daemon=True).start()
 

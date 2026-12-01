@@ -30,9 +30,10 @@ def test_generate_cli(sample_video, tmp_path, capsys):
     )
     assert code == 0
     output = capsys.readouterr().out
-    assert "封面" in output
+    assert "封面 16:9" in output
+    assert "封面 9:16" in output
     assert "GIF" in output
-    assert (tmp_path / "sample-cover.png").is_file()
+    assert (tmp_path / "sample-cover-16x9.png").is_file()
     assert (tmp_path / "sample-clip.gif").is_file()
 
 
@@ -53,7 +54,9 @@ def test_generate_cli_json(sample_video, tmp_path, capsys):
     )
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["cover"]["path"].endswith("sample-cover.png")
+    assert payload["cover"]["path"].endswith("sample-cover-16x9.png")
+    assert payload["cover_9x16"]["path"].endswith("sample-cover-9x16.png")
+    assert payload["cover"]["variant"] == "16x9"
     assert payload["gif"]["width"] == 160
     assert payload["gif"]["fps"] == 8
     assert payload["gif"]["duration"] == pytest.approx(0.5, abs=0.2)
@@ -69,7 +72,8 @@ def test_cover_only(sample_video, tmp_path):
         ]
     )
     assert code == 0
-    assert (tmp_path / "sample-cover.png").is_file()
+    assert (tmp_path / "sample-cover-16x9.png").is_file()
+    assert (tmp_path / "sample-cover-9x16.png").is_file()
     assert not (tmp_path / "sample-clip.gif").exists()
 
 
@@ -85,8 +89,29 @@ def test_cover_at(sample_video, tmp_path, capsys):
         ]
     )
     assert code == 0
-    assert (tmp_path / "sample-cover.png").is_file()
+    assert (tmp_path / "sample-cover-16x9.png").is_file()
     assert "封面" in capsys.readouterr().out
+
+
+def test_custom_cover_sizes(sample_video, tmp_path, capsys):
+    code = main(
+        [
+            str(sample_video),
+            "-o",
+            str(tmp_path),
+            "--cover-only",
+            "--cover-16x9",
+            "640x360",
+            "--cover-9x16",
+            "360x640",
+            "--vertical-fit",
+            "pad",
+        ]
+    )
+    assert code == 0
+    output = capsys.readouterr().out
+    assert "640×360" in output
+    assert "360×640" in output
 
 
 def test_gif_only(sample_video, tmp_path):
@@ -103,7 +128,8 @@ def test_gif_only(sample_video, tmp_path):
         ]
     )
     assert code == 0
-    assert not (tmp_path / "sample-cover.png").exists()
+    assert not (tmp_path / "sample-cover-16x9.png").exists()
+    assert not (tmp_path / "sample-cover-9x16.png").exists()
     assert (tmp_path / "sample-clip.gif").is_file()
 
 

@@ -14,12 +14,16 @@ from typing import List, Optional
 
 from . import __version__
 from .core import (
+    COVER_16X9,
+    COVER_9X16,
     DEFAULT_DURATION,
     DEFAULT_FPS,
     DEFAULT_WIDTH,
+    VERTICAL_FITS,
     ClipCoverError,
     find_ffmpeg,
     generate,
+    parse_size,
 )
 
 
@@ -61,6 +65,26 @@ def build_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="封面帧时间秒数（默认 0，即第一帧）",
     )
+    parser.add_argument(
+        "--cover-16x9",
+        type=parse_size,
+        default=COVER_16X9,
+        metavar="宽x高",
+        help="16:9 封面尺寸（默认 1920x1080）",
+    )
+    parser.add_argument(
+        "--cover-9x16",
+        type=parse_size,
+        default=COVER_9X16,
+        metavar="宽x高",
+        help="9:16 封面尺寸（默认 1080x1920）",
+    )
+    parser.add_argument(
+        "--vertical-fit",
+        choices=VERTICAL_FITS,
+        default="blur",
+        help="竖版封面填充方式：blur 模糊背景（默认）、crop 居中裁剪、pad 留黑边",
+    )
     parser.add_argument("--cover-only", action="store_true", help="只生成封面")
     parser.add_argument("--gif-only", action="store_true", help="只生成 GIF")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
@@ -96,6 +120,9 @@ def run(args: argparse.Namespace) -> int:
                     with_cover=not args.gif_only,
                     with_gif=not args.cover_only,
                     cover_at=args.cover_at,
+                    cover_16x9=args.cover_16x9,
+                    cover_9x16=args.cover_9x16,
+                    vertical_fit=args.vertical_fit,
                     on_progress=lambda message: print("· " + message, file=sys.stderr),
                 )
             )
@@ -113,8 +140,17 @@ def run(args: argparse.Namespace) -> int:
     for result in results:
         if result.cover:
             print(
-                "封面  %s  (%d×%d)"
+                "封面 16:9  %s  (%d×%d)"
                 % (result.cover.path, result.cover.width, result.cover.height)
+            )
+        if result.cover_9x16:
+            print(
+                "封面 9:16  %s  (%d×%d)"
+                % (
+                    result.cover_9x16.path,
+                    result.cover_9x16.width,
+                    result.cover_9x16.height,
+                )
             )
         if result.gif:
             print(
@@ -132,12 +168,20 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _result_payload(result) -> dict:
-    payload = {"input": str(result.input), "cover": None, "gif": None}
+    payload = {"input": str(result.input), "cover": None, "cover_9x16": None, "gif": None}
     if result.cover:
         payload["cover"] = {
             "path": str(result.cover.path),
             "width": result.cover.width,
             "height": result.cover.height,
+            "variant": "16x9",
+        }
+    if result.cover_9x16:
+        payload["cover_9x16"] = {
+            "path": str(result.cover_9x16.path),
+            "width": result.cover_9x16.width,
+            "height": result.cover_9x16.height,
+            "variant": "9x16",
         }
     if result.gif:
         payload["gif"] = {

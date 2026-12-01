@@ -3,7 +3,10 @@ from pathlib import Path
 import pytest
 
 from clip_cover.core import (
+    COVER_16X9,
+    COVER_9X16,
     ClipCoverError,
+    default_output_paths,
     extract_cover,
     extract_gif_frame,
     find_ffmpeg,
@@ -11,9 +14,17 @@ from clip_cover.core import (
     generate,
     make_gif,
     parse_probe_output,
+    parse_size,
     probe,
     read_gif_info,
 )
+
+
+def png_size(path) -> tuple:
+    """读 PNG 的 IHDR 拿宽高（不依赖 Pillow）。"""
+    data = Path(path).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
 
 
 def test_find_ffmpeg():
@@ -60,6 +71,36 @@ def test_extract_cover(sample_video, tmp_path):
     assert result.path.is_file()
     assert result.path.stat().st_size > 0
     assert (result.width, result.height) == (320, 240)
+
+
+def test_parse_size():
+    assert parse_size("1920x1080") == (1920, 1080)
+    assert parse_size("1080×1920") == (1080, 1920)
+    with pytest.raises(ClipCoverError, match="宽x高"):
+        parse_size("1920")
+    with pytest.raises(ClipCoverError, match="宽x高"):
+        parse_size("abcxdef")
+    with pytest.raises(ClipCoverError, match="16–8192"):
+        parse_size("8x8")
+
+
+def test_default_output_paths(tmp_path):
+    cover16, cover9, gif = default_output_paths(tmp_path / "a.mp4", tmp_path)
+    assert cover16.name == "a-cover-16x9.png"
+    assert cover9.name == "a-cover-9x16.png"
+    assert gif.name == "a-clip.gif"
+
+
+def test_extract_cover_sizes(sample_video, tmp_path):
+    result = extract_cover(sample_video, tmp_path / "h.png", size=COVER_16X9)
+    assert (result.width, result.height) == COVER_16X9
+    assert png_size(result.path) == COVER_16X9
+
+    for fit in ("blur", "crop", "pad"):
+        target = tmp_path / ("v-%s.png" % fit)
+        result = extract_cover(sample_video, target, size=COVER_9X16, fit=fit)
+        assert (result.width, result.height) == COVER_9X16
+        assert png_size(result.path) == COVER_9X16
 
 
 def test_extract_cover_at(sample_video, tmp_path):
@@ -125,11 +166,31 @@ def test_generate(sample_video, tmp_path):
         sample_video, outdir=tmp_path, start=1, duration=1, fps=10, width=160
     )
     assert result.cover is not None and result.cover.path.is_file()
-    assert result.cover.path.name == "sample-cover.png"
+    assert result.cover.path.name == "sample-cover-16x9.png"
+    assert result.cover.variant == "16x9"
+    assert result.cover_9x16 is not None and result.cover_9x16.path.is_file()
+    assert result.cover_9x16.path.name == "sample-cover-9x16.png"
+    assert result.cover_9x16.variant == "9x16"
     assert result.gif is not None and result.gif.path.is_file()
     assert result.gif.path.name == "sample-clip.gif"
     assert result.gif.fps == 10
     assert (result.gif.width, result.gif.height) == (160, 120)
+
+
+def test_generate_custom_cover_sizes(sample_video, tmp_path):
+    result = generate(
+        sample_video,
+        outdir=tmp_path,
+        duration=1,
+        width=160,
+        cover_16x9=(640, 360),
+        cover_9x16=(360, 640),
+        vertical_fit="pad",
+    )
+    assert (result.cover.width, result.cover.height) == (640, 360)
+    assert (result.cover_9x16.width, result.cover_9x16.height) == (360, 640)
+    assert any("封面 16:9" in m for m in result.messages)
+    assert any("封面 9:16" in m for m in result.messages)
 
 
 def test_generate_cover_at(sample_video, tmp_path):

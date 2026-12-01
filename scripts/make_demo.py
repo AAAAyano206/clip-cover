@@ -133,19 +133,21 @@ def main() -> int:
     DOCS.mkdir(exist_ok=True)
     video = TMP / "demo.mp4"
     render_demo_video(video)
-    ffmpeg = find_ffmpeg()
     subprocess.run(
         [
-            ffmpeg,
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
+            sys.executable,
+            "-m",
+            "clip_cover.cli",
             str(video),
-            "-frames:v",
-            "1",
-            str(DOCS / "demo-cover.png"),
+            "-o",
+            str(DOCS),
+            "--cover-only",
+            "--cover-at",
+            "0.5",
+            "--cover-16x9",
+            "1280x720",
+            "--cover-9x16",
+            "720x1280",
         ],
         check=True,
     )
